@@ -771,11 +771,27 @@ abstract final class Pref {
   static bool get autoUpdate =>
       _setting.get(SettingBoxKey.autoUpdate, defaultValue: true);
 
-  static bool get preReleaseUpdate =>
-      _setting.get(SettingBoxKey.preReleaseUpdate, defaultValue: false);
-
   static String get skipVersion =>
       _setting.get(SettingBoxKey.skipVersion, defaultValue: '');
+
+  // 上次完整更新检查的 release 标识，用于 release 未变化时跳过 manifest 下载
+  static String get updateCheckTag =>
+      _setting.get(SettingBoxKey.updateCheckTag, defaultValue: '');
+
+  static set updateCheckTag(String value) =>
+      _setting.put(SettingBoxKey.updateCheckTag, value);
+
+  static int get updateCheckLocalVersionCode =>
+      _setting.get(SettingBoxKey.updateCheckLocalVersionCode, defaultValue: 0);
+
+  static set updateCheckLocalVersionCode(int value) =>
+      _setting.put(SettingBoxKey.updateCheckLocalVersionCode, value);
+
+  static int get updateCheckRemoteVersionCode =>
+      _setting.get(SettingBoxKey.updateCheckRemoteVersionCode, defaultValue: 0);
+
+  static set updateCheckRemoteVersionCode(int value) =>
+      _setting.put(SettingBoxKey.updateCheckRemoteVersionCode, value);
 
   static bool get horizontalPreview =>
       _setting.get(SettingBoxKey.horizontalPreview, defaultValue: false);

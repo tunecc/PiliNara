@@ -130,28 +130,36 @@ abstract final class Update {
         }
         return;
       }
-      final bool includePreRelease = Pref.preReleaseUpdate;
-      final data = (res.data as List).firstWhere(
-        (e) => includePreRelease || e['prerelease'] != true,
-        orElse: () => null,
-      );
-      if (data == null) {
-        if (!isAuto) {
-          SmartDialog.showToast('已是最新版本');
-        }
-        return;
-      }
+      // 恒取列表第一个 release，作为唯一的默认判定，不做预发布筛选
+      final Map data = (res.data as List).first;
 
-      final manifest = await _fetchReleaseManifest(data);
-      final remoteVersionInfo = resolveRemoteVersionInfo(
-        data,
-        manifest: manifest,
-      );
+      // 同一 release 且本地版本未变时，直接复用上次比较结果，避免每次启动都下载 manifest
+      final String? remoteTag = data['tag_name']?.toString();
+      final bool useCachedInfo = remoteTag != null &&
+          remoteTag.isNotEmpty &&
+          remoteTag == Pref.updateCheckTag &&
+          Pref.updateCheckLocalVersionCode == BuildConfig.versionCode &&
+          Pref.updateCheckRemoteVersionCode > 0;
+      final UpdateVersionInfo? remoteVersionInfo = useCachedInfo
+          ? UpdateVersionInfo(
+              versionCode: Pref.updateCheckRemoteVersionCode,
+              releaseTag: remoteTag,
+            )
+          : resolveRemoteVersionInfo(
+              data,
+              manifest: await _fetchReleaseManifest(data),
+            );
       if (remoteVersionInfo == null) {
         if (!isAuto) {
           SmartDialog.showToast('无法解析远端版本信息');
         }
         return;
+      }
+
+      if (!useCachedInfo && remoteTag != null && remoteTag.isNotEmpty) {
+        Pref.updateCheckTag = remoteTag;
+        Pref.updateCheckLocalVersionCode = BuildConfig.versionCode;
+        Pref.updateCheckRemoteVersionCode = remoteVersionInfo.versionCode;
       }
 
       if (!shouldNotifyUpdate(
