@@ -2,9 +2,9 @@
 /// fetched from many interchangeable CDN hosts at once, checked, and put
 /// together as the player's response.
 ///
-/// 1:1 port of upstream `src/modules/thread-ripper/engine.ts` (commit
-/// a31eea9). Constants, formulas, thresholds and decision branches carry over
-/// unchanged; only the browser integration is remapped:
+/// Adapted from upstream `src/modules/thread-ripper/engine.ts` (commit
+/// a31eea9). The mobile path schedules around the first
+/// missing playback byte and streams verified ranges to mpv:
 /// - the XHR sink becomes the [AcceleratedResponse.stream] (bytes stream out
 ///   as they are written, in order — upstream hands the page the whole buffer
 ///   at the end; the buffer contents are identical),
@@ -316,9 +316,9 @@ class ResolvedCandidate {
     } else if (_proxyHostRe.hasMatch(hostname)) {
       tier = CandidateTier.proxy;
     } else if (cls == CdnUrlClass.bcache) {
-      tier = CandidateTier.listedBcache;
+      tier = listed.fromPlayInfo ? CandidateTier.listedBcache : CandidateTier.bcache;
     } else {
-      tier = CandidateTier.listedMirror;
+      tier = listed.fromPlayInfo ? CandidateTier.listedMirror : CandidateTier.mirror;
     }
   }
 
@@ -389,6 +389,7 @@ class Segment {
 
   /// Duplicates started for it
   int extra;
+  int? lastPlaybackRescue;
 
   /// Waiting for a slot
   bool queued;
@@ -541,7 +542,7 @@ class ResponseSink {
     // done/attach 路径绕过本节流（必须即时冲刷/切换）。
     final now = DateTime.now().millisecondsSinceEpoch;
     final contiguous = _contiguous(job);
-    final pendingBytes = contiguous - _emitted;
+    final pendingBytes = job.range.first - _requestFirst + contiguous - _emitted;
     if (pendingBytes == 0) {
       return;
     }
@@ -578,13 +579,12 @@ class ResponseSink {
   /// Offset relative to the range start (exclusive) of the byte run written
   /// from the start of the range. Upstream needs no such pointer (it serves
   /// the whole buffer at the end); a stream must not skip ahead over holes.
-  /// Segments whose start is still ahead of the run are skipped, not a stop:
-  /// a split-off tail can sit later in the list than a later piece.
+  /// Split tails stay in byte order, immediately after their original piece.
   static int _contiguous(Job job) {
     var p = job.range.first;
     for (final seg in job.segments) {
       if (seg.start > p) {
-        continue;
+        break;
       }
       if (seg.frontier > p) {
         p = seg.frontier;
@@ -799,7 +799,7 @@ class ThreadRipperSession implements MediaAccelerator {
 
   /// 每文件已交付到播放器的绝对偏移（代理回调上报的消费水位）
   final Map<String, int> _consumedByFile = {};
-  ({JobParams params, ResponseSink sink})? _pendingSuccessor;
+  final Map<ResponseSink, JobParams> _pendingSuccessors = {};
 
   /// 代理上报：某文件已交付到播放器的绝对偏移（消费水位）。
   @visibleForTesting
@@ -823,7 +823,7 @@ class ThreadRipperSession implements MediaAccelerator {
       sink.attach(successor);
       _registerFollowingLeg(successor);
     } else {
-      _pendingSuccessor = (params: next, sink: sink);
+      _pendingSuccessors[sink] = next;
     }
   }
 
@@ -848,12 +848,14 @@ class ThreadRipperSession implements MediaAccelerator {
   }
 
   void _flushPendingSuccessor() {
-    final pending = _pendingSuccessor;
-    if (pending == null || _disposed) {
-      return;
+    if (_disposed) return;
+    for (final entry in _pendingSuccessors.entries.toList()) {
+      final params = entry.value;
+      if ((_consumedByFile[params.fileKey] ?? 0) + consumptionLookaheadBytes >= params.range.first) {
+        _pendingSuccessors.remove(entry.key);
+        _continueChain(params, entry.key);
+      }
     }
-    _pendingSuccessor = null;
-    _continueChain(pending.params, pending.sink);
   }
   final List<int> _recentFailures = [];
   int _offUntil = 0;
@@ -956,7 +958,7 @@ class ThreadRipperSession implements MediaAccelerator {
     // 保留对齐是为了维持「水位 ≥ 当前请求起点」的不变式，让 _continueChain
     // 的绝对比较不会看到低于请求起点的值
     final staleConsumed = _consumedByFile[fileKey];
-    if (staleConsumed != null && resolved.first < staleConsumed - consumptionLookaheadBytes) {
+    if (staleConsumed == null || resolved.first > staleConsumed || resolved.first < staleConsumed - consumptionLookaheadBytes) {
       _consumedByFile[fileKey] = resolved.first;
     }
     final indexEnd = _indexEndOf?.call(descriptor);
@@ -983,12 +985,9 @@ class ThreadRipperSession implements MediaAccelerator {
       .._job = job
       .._requestFirst = resolved.first
       .._onCancel = () {
-        if (job.state == JobState.running) {
-          _stop(job, false);
-        }
-        if (_pendingSuccessor?.sink == sink) {
-          _pendingSuccessor = null;
-        }
+        final active = sink._job;
+        if (active != null && active.state == JobState.running) _stop(active, false);
+        _pendingSuccessors.remove(sink);
       };
     if (requestLast != null && requestLast > resolved.last) {
       // 记录下一棒参数（一棒长）：本棒完成后由 _complete 按消费水位续接
@@ -1076,7 +1075,7 @@ class ThreadRipperSession implements MediaAccelerator {
       chainRequestLast: params.chainRequestLast,
       sink: sink,
     );
-    final priorTotal = _totals[params.fileKey];
+    final priorTotal = params.descriptor.totalSize ?? _totals[params.fileKey];
     job.total = priorTotal;
     _jobs.add(job);
 
@@ -1100,13 +1099,10 @@ class ThreadRipperSession implements MediaAccelerator {
     }
     if (count == 1) {
       _race(job);
-    } else if (job.segments[count - 1].attempts.isNotEmpty && mayDuplicate(job, now, _model.typicalSpeed(job.fileKey).rate)) {
-      // One piece is raced on a host never measured, if any: that measures
-      // it, at no risk to the request (`chooseRacer`)
-      final seg = job.segments[count - 1];
-      if (_eligible(job, seg, true, 0, null).any((option) => !option.estimate.measured)) {
-        _duplicate(job, seg, true);
-      }
+    } else if (job.cls != relaxed && mayDuplicate(job, now, typical.rate)) {
+      // Race the first playable bytes. A fast tail cannot unblock mpv while
+      // the leading piece is still waiting for its first byte.
+      _duplicate(job, job.segments.first, true);
     }
     return job;
   }
@@ -1187,9 +1183,7 @@ class ThreadRipperSession implements MediaAccelerator {
       _recentFailures.clear();
     }
     _nativeRetry['${job.fileKey}:${job.range.first}-${job.range.last}'] = now + nativeRetryMs;
-    if (_pendingSuccessor?.sink == job.sink) {
-      _pendingSuccessor = null;
-    }
+    _pendingSuccessors.remove(job.sink);
     job.sink!.error();
   }
 
@@ -1212,7 +1206,10 @@ class ThreadRipperSession implements MediaAccelerator {
     _jobs.clear();
     _successorParams.clear();
     _consumedByFile.clear();
-    _pendingSuccessor = null;
+    for (final sink in _pendingSuccessors.keys) {
+      sink.error();
+    }
+    _pendingSuccessors.clear();
     _pendingWarmups.clear();
     for (final header in _headers.values.toList()) {
       if (header.bytes == null) {
@@ -1329,7 +1326,7 @@ class ThreadRipperSession implements MediaAccelerator {
 
   /// The first validated response fixes the file's size for everyone.
   void _commit(Job job, MediaUpstreamResponse response, int? total) {
-    if (total != null && job.total == null) {
+    if (total != null && job.state == JobState.running) {
       job.total = total;
       _totals[job.fileKey] = total;
     }
@@ -1529,7 +1526,11 @@ class ThreadRipperSession implements MediaAccelerator {
         // 一个 job 无 slot 是常态（消费停滞），若 break，同一 tick 内后续
         // job（续棒）的片永远排不到——预取链整体饿死。改为标记后继续，
         // 让仍有余量的 job 照常启动
-        if (!_hasSlot(job) || _pieceGated(job, seg)) {
+        if (_pieceGated(job, seg)) {
+          blocked.add(seg);
+          continue;
+        }
+        if (!_hasSlot(job)) {
           for (final s in job.segments) {
             if (s.queued) {
               blocked.add(s);
@@ -1686,7 +1687,7 @@ class ThreadRipperSession implements MediaAccelerator {
       for (final job in _jobs.toList()) {
         _tickJob(job, now);
       }
-      if (_queue.isEmpty && _running.length < globalCap) {
+      if (_running.length < globalCap && _queue.every((unit) => _pieceGated(unit.$1, unit.$2))) {
         _endgame(now);
       }
     } catch (_) {
@@ -1726,6 +1727,25 @@ class ThreadRipperSession implements MediaAccelerator {
       }
       job.lastProgressAt = now;
       return;
+    }
+
+    // Overall throughput counts out-of-order tail bytes. Independently cover
+    // the first gap if its only sender cannot sustain the playback bitrate.
+    final gap = job.segments.where((s) => s.frontier <= s.end).firstOrNull;
+    if (job.sink != null && gap != null && gap.attempts.length == 1 && !gap.isFinal) {
+      final sender = gap.attempts.first;
+      final sampleAge = now - sender.firstByteAt;
+      final behind = sender.firstByteAt != 0 && sampleAge >= rateWindowMs &&
+          recentRate(sender, now) < job.requiredRate;
+      if ((_isStuck(sender, now) || behind) &&
+          now - (gap.lastPlaybackRescue ?? -rateWindowMs) >= rateWindowMs &&
+          sender.abortReason == null && _hasSlot(job)) {
+        final target = _pickHost(job, gap, RacerKind.rescue);
+        if (target != null) {
+          gap.lastPlaybackRescue = now;
+          _launch(job, gap, 'rescue', target);
+        }
+      }
     }
 
     final typical = _model.typicalSpeed(job.fileKey);
@@ -1810,34 +1830,23 @@ class ThreadRipperSession implements MediaAccelerator {
   /// Free slots and nothing waiting: the piece with the most time left is
   /// relieved
   void _endgame(int now) {
-    Attempt? slowest;
-    var slowestMs = 0.0;
-    final etas = <double>[];
-    for (final att in _running) {
-      final job = att.job;
-      final seg = att.seg;
-      if (job.state != JobState.running ||
-          seg.attempts.length != 1 ||
-          att.abortReason != null ||
-          seg.frontier > seg.end) {
-        continue;
-      }
+    Attempt? blocking;
+    double longest = -1;
+    for (final job in _jobs) {
+      if (job.cls == relaxed || job.state != JobState.running) continue;
+      final gap = job.segments.where((seg) => seg.frontier <= seg.end).firstOrNull;
+      if (gap == null || gap.attempts.length != 1) continue;
+      final att = gap.attempts.first;
+      if (att.abortReason != null) continue;
       final rate = recentRate(att, now);
-      final ms = rate > 0 ? (seg.end - seg.frontier + 1) / rate : double.infinity;
-      etas.add(ms);
-      if (slowest == null || ms > slowestMs) {
-        slowest = att;
-        slowestMs = ms;
+      final eta = rate > 0 ? (gap.end + 1 - gap.frontier) / rate : double.infinity;
+      if (eta > longest) {
+        longest = eta;
+        blocking = att;
       }
     }
-    // A piece too small to cut is raced only when well behind the others, or
-    // late
-    if (slowest != null &&
-        (slowest.seg.end - slowest.seg.frontier + 1 >= 2 * stealMin ||
-            slowestMs > math.max(300.0, 1.3 * percentile(etas, 50)) ||
-            now + slowestMs >
-                slowest.job.deadline - hedgeSlack(_model.typicalSpeed(slowest.job.fileKey).ttfb))) {
-      _relieve(slowest, now);
+    if (blocking != null && (longest > 300 || _isStuck(blocking, now))) {
+      _relieve(blocking, now);
     }
   }
 
@@ -1852,10 +1861,10 @@ class ThreadRipperSession implements MediaAccelerator {
     final target =
         seg.end - seg.frontier + 1 >= 2 * stealMin && _hasSlot(job) ? _pickHost(job, seg, null) : null;
     final at = target != null ? splitPoint(seg, recentRate(att, now), target.estimate) : null;
-    if (target != null && at != null) {
+    if (target != null && at != null && target.hostname != att.hostname) {
       final tail = Segment(at, seg.end);
       seg.end = at - 1;
-      job.segments.add(tail);
+      job.segments.insert(job.segments.indexOf(seg) + 1, tail);
       _launch(job, tail, 'primary', target);
       return true;
     }
@@ -2214,6 +2223,7 @@ class ThreadRipperSession implements MediaAccelerator {
           final sink = ResponseSink();
           final fresh = _start(params, sink);
           sink
+            .._requestFirst = params.range.first
             .._job = fresh
             .._onCancel = () {
               if (fresh.state == JobState.running) {

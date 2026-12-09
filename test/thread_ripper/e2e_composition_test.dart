@@ -30,6 +30,7 @@ void main() {
   Future<HttpServer> startFakeCdn(
     String tag, {
     Duration perChunkDelay = Duration.zero,
+    bool probeOnly = false,
   }) async {
     final server = await HttpServer.bind('127.0.0.1', 0);
     server.listen((req) {
@@ -46,6 +47,11 @@ void main() {
           last = m.group(2)!.isEmpty ? total - 1 : int.parse(m.group(2)!);
           status = 206;
         }
+      }
+      if (probeOnly && (first != 0 || last != 0)) {
+        req.response.statusCode = HttpStatus.serviceUnavailable;
+        unawaited(req.response.close());
+        return;
       }
       req.response.statusCode = status;
       req.response.headers.set(HttpHeaders.contentTypeHeader, contentType);
@@ -156,65 +162,34 @@ void main() {
     expect(watch.elapsed, lessThan(const Duration(seconds: 4)));
   });
 
-  test('manager: unknown total → first serve, probe learns, stays correct',
-      () async {
-    final hostA = await startFakeCdn('M');
-    final urlA = fakeCdnUri(hostA, 'probe.m4s');
-    addTearDown(() => hostA.close(force: true));
-
+  test('cold audio and video requests with no DASH size use a working backup', () async {
+    final origin = await startFakeCdn('probe', probeOnly: true);
+    final backup = await startFakeCdn('backup');
+    addTearDown(() => origin.close(force: true));
+    addTearDown(() => backup.close(force: true));
     Pref.enableThreadRipper = true;
-    final manager = ThreadRipperManager.I;
-    final proxy = ThreadRipperProxy.instance;
-    manager
-      ..beginVideo()
-      ..warm();
-    for (var i = 0; i < 100 && proxy.port == null; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-    }
-    expect(proxy.port, isNotNull);
+    final manager = ThreadRipperManager.I..beginVideo();
     addTearDown(manager.endVideo);
-
-    final proxyUrl = manager.rewritePlayable(
-      candidateUrls: [urlA.toString()],
-      isAudio: false,
-      fallback: urlA.toString(),
-    );
-    expect(proxyUrl, isNotNull);
-
+    await manager.warm();
     final client = HttpClient();
     addTearDown(client.close);
-    Future<List<int>> serve(int first, int last) async {
-      final request = await client.getUrl(Uri.parse(proxyUrl!));
-      request.headers.set(HttpHeaders.rangeHeader, 'bytes=$first-$last');
+
+    await Future.wait([false, true].map((isAudio) async {
+      final path = isAudio ? 'audio.m4s' : 'video.m4s';
+      final source = fakeCdnUri(origin, path).toString();
+      final other = fakeCdnUri(backup, path).replace(host: 'localhost').toString();
+      final localUrl = manager.rewritePlayable(
+        candidateUrls: [source, other], fallback: source, isAudio: isAudio,
+      );
+      expect(localUrl, isNotNull);
+      final request = await client.getUrl(Uri.parse(localUrl!));
+      request.headers.set(HttpHeaders.rangeHeader, 'bytes=10-109');
       final response = await request.close();
       expect(response.statusCode, 206);
-      final body = <int>[];
-      await for (final c in response) {
-        body.addAll(c);
-      }
-      expect(body.length, last - first + 1);
-      return body;
-    }
-
-    // 第一次：总大小未知（退直连/透传），答案必须正确
-    final body1 = await serve(0, 99);
-    for (var i = 0; i < 100; i++) {
-      expect(body1[i], byteAt(i));
-    }
-
-    // 探测（bytes=0-0）学到总大小并回填注册表
-    for (var i = 0;
-        i < 150 && manager.totalFor(urlA.toString()) == null;
-        i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-    }
-    expect(manager.totalFor(urlA.toString()), total);
-
-    // 学到之后同一 URL 的请求仍然正确（此时已可加速）
-    final body2 = await serve(0, 99);
-    for (var i = 0; i < 100; i++) {
-      expect(body2[i], byteAt(i));
-    }
+      final bytes = await response.fold(<int>[], (List<int> out, chunk) => out..addAll(chunk));
+      expect(bytes, [for (var i = 10; i < 110; i++) byteAt(i)]);
+      expect(manager.totalFor(source), total);
+    }));
   });
 
   test('unknown token falls back to path URL pass-through', () async {

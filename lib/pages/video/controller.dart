@@ -1226,13 +1226,14 @@ class VideoDetailController extends GetxController
       preferCodecs = isWiFi ? Pref.preferCodecs : Pref.preferCodecsCellular;
     }
 
+    final proxyReady = ThreadRipperManager.I.warm();
     final result = await _getVideoUrl(VideoQuality.hdrVivid.code);
 
     if (result case Success(:final response)) {
       data = response;
       // 新 playinfo 落地：丢弃上一视频的会话，并提前预热本地代理
       ThreadRipperManager.I.beginVideo();
-      ThreadRipperManager.I.warm();
+      await proxyReady;
       if (data.dash != null) await _supplementVideoQualities();
 
       languages.value = data.language?.items;

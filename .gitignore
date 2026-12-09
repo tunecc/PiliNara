@@ -205,3 +205,4 @@ test/**/*.DS_Store
 .comet-state.lock
 .comet-state-transaction.json
 # <<< Comet managed project state <<<
+.comet/config.yaml

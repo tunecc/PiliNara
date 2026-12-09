@@ -174,10 +174,8 @@ void main() {
       response.stream.listen(collected.add, onError: errors.add, onDone: () => done = true);
       await settle();
 
-      // Unmeasured hosts: pieceCount's host count is 1 -> ceil(2000000 /
-      // 1101004.8) = 2 pieces; no speculative duplicates (no bitrate known).
-      // 2 片 + 末片的未测主机探索 racer（upstream 设计：requiredRate 未知时
-      // 以典型速率为基准后，探索 racer 按设计恢复；VidBoost 同语义）
+      // The third request covers the first piece on a second host.
+      expect(transport.requests.where((r) => r.request.start == 0), hasLength(2));
       expect(transport.requests.length, 3);
       final ranges = transport.requests.map((r) => '${r.request.start}-${r.request.end}').toSet();
       // segment formula: start + floor(length * i / count)

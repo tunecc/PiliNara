@@ -54,6 +54,12 @@ void main() {
       expect(swaps, isNotEmpty, reason: '子域后缀匹配失效时这里会是空列表');
     });
 
+    test('播放加速的原始包装候选保留服务端签发的路径和端口', () {
+      final fallback = VideoUtils.pickCdnUrl([wrapped], bypassCdnPreference: true);
+      final candidates = VideoUtils.threadRipperCandidates([wrapped, mirror], fallback);
+      expect(candidates.take(2), [wrapped, mirror]);
+    });
+
     test('A5: upos 签名换签不指向 akamaized', () {
       final candidates = VideoUtils.threadRipperCandidates([mirror], mirror);
       final akamai = candidates

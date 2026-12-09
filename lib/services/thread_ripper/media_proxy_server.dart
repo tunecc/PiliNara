@@ -168,7 +168,7 @@ class ThreadRipperProxy {
       if (accelerator != null) {
         AcceleratedResponse? accelerated;
         try {
-          accelerated = accelerator.serve(descriptor, range);
+          accelerated = await accelerator.serve(descriptor, range);
         } catch (_) {
           accelerated = null; // 加速器内部错误一律降级透传
         }
@@ -209,8 +209,17 @@ class ThreadRipperProxy {
     var delivered = accelerated.first;
     var pending = 0;
     var lastFlushAt = DateTime.now().millisecondsSinceEpoch;
+    final chunks = StreamIterator(accelerated.stream);
+    var disconnected = false;
+    // A seek can close the client socket while the current CDN sends nothing.
+    void cancelReader() {
+      disconnected = true;
+      unawaited(chunks.cancel());
+    }
+    unawaited(response.done.then<void>((_) => cancelReader(), onError: (Object _) => cancelReader()));
     try {
-      await for (final chunk in accelerated.stream) {
+      while (await chunks.moveNext()) {
+        final chunk = chunks.current;
         if (!committed) {
           committed = true;
           response
@@ -241,8 +250,8 @@ class ThreadRipperProxy {
         // → 起播/seek 后长时间无输出（移动端卡顿的直接成因）
         final now = DateTime.now().millisecondsSinceEpoch;
         if (pending >= 256 * 1024 || now - lastFlushAt >= 16) {
-          accelerated.onConsumed?.call(delivered);
           await response.flush();
+          accelerated.onConsumed?.call(delivered);
           pending = 0;
           lastFlushAt = now;
         }
@@ -257,6 +266,8 @@ class ThreadRipperProxy {
     } catch (_) {
       // 首字节后失败：连接按已交付内容结束，mpv 按 Range 重连
     }
+    await chunks.cancel();
+    if (disconnected) return;
     if (committed) {
       try {
         await response.close();

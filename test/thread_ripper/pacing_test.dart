@@ -106,6 +106,21 @@ Future<int> pumpConsumption(
 }
 
 void main() {
+  test('canceling after a leg transition aborts the active successor', () async {
+    final transport = MockMediaTransport();
+    final (session, _) = sessionWith(transport);
+    final descriptor = bigDescriptor();
+    final response = session.serve(descriptor, const RangeRequest(first: 0))!;
+    final subscription = response.stream.listen((_) {});
+    await pumpConsumption(transport, session, descriptor.originalUrl, 0, legBytes - 1);
+    final successor = transport.requests.where((r) => r.request.start >= legBytes).toList();
+    expect(successor, isNotEmpty);
+    await subscription.cancel();
+    await settle();
+    expect(successor.every((r) => r.abort.abortReason != null), isTrue);
+    session.dispose();
+  });
+
   test('A1: 开放末端请求首棒钳制为 8MiB（渐进启动）', () async {
     final transport = MockMediaTransport();
     final (session, _) = sessionWith(transport);

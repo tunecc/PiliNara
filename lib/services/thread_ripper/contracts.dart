@@ -6,15 +6,20 @@
 /// returning null always means "fall back to direct pass-through".
 library;
 
+import 'dart:async';
+
 /// One CDN host offering the same media file.
 class MediaCandidate {
-  const MediaCandidate({required this.url, required this.host});
+  const MediaCandidate({required this.url, required this.host, this.fromPlayInfo = true});
 
   /// Full https URL of the media file on this host.
   final String url;
 
   /// Host name of [url] (used for per-host bookkeeping).
   final String host;
+
+  /// True when playinfo actually supplied this signed address.
+  final bool fromPlayInfo;
 }
 
 /// Everything known about one media stream (video or audio) of the playing
@@ -137,7 +142,7 @@ class AcceleratedResponse {
 /// throw (internal failures return null so the proxy passes through), and
 /// must not block the player: returning null is always cheap.
 abstract class MediaAccelerator {
-  AcceleratedResponse? serve(
+  FutureOr<AcceleratedResponse?> serve(
     MediaDescriptor descriptor,
     RangeRequest range,
   );
