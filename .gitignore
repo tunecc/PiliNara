@@ -178,6 +178,7 @@ test*
 
 .agents
 docs/comet/.DS_Store
+.unipi/
 !/test/
 !/test/**
 test/**/*.DS_Store

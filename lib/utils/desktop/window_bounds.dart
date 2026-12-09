@@ -37,8 +37,14 @@ Offset calcWindowOffset({
         dy < workArea.bottom - kWindowKeepVisible) {
       // 位置仍可见时留在原处，但拉回工作区内：窗口右/下边缘不得越界
       return Offset(
-        math.min(dx, math.max(workArea.left, workArea.right - windowSize.width)),
-        math.min(dy, math.max(workArea.top, workArea.bottom - windowSize.height)),
+        math.min(
+          dx,
+          math.max(workArea.left, workArea.right - windowSize.width),
+        ),
+        math.min(
+          dy,
+          math.max(workArea.top, workArea.bottom - windowSize.height),
+        ),
       );
     }
   }
@@ -47,4 +53,19 @@ Offset calcWindowOffset({
     workArea.left + (workArea.width - windowSize.width) / 2,
     workArea.top + (workArea.height - windowSize.height) / 2,
   );
+}
+
+/// 保存的尺寸是否是全屏遗留。
+///
+/// 双边都接近整屏 = 同方向的整屏尺寸；任一边超过屏幕只可能是横竖屏切换
+/// 后留下的旧尺寸。不能写成「单边 ≥ 99%」：左右半屏分屏（宽 50%、
+/// 高≈100%）会被误判成整屏。
+bool shouldMaximizeSavedWindow(Size? displaySize, Size windowSize) {
+  if (displaySize == null) return false;
+  if (displaySize.width <= 0 || displaySize.height <= 0) return false;
+  if (windowSize.width <= 0 || windowSize.height <= 0) return false;
+  return (windowSize.width >= displaySize.width * 0.99 &&
+          windowSize.height >= displaySize.height * 0.99) ||
+      windowSize.width > displaySize.width ||
+      windowSize.height > displaySize.height;
 }

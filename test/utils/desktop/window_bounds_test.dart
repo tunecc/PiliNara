@@ -5,6 +5,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nativeapi/nativeapi.dart' as nativeapi;
 
 void main() {
+  test('Linux 恢复时区分整屏、旋转后的超大窗口与半屏分屏', () {
+    const display = Size(1920, 1080);
+    expect(shouldMaximizeSavedWindow(display, const Size(1910, 1075)), isTrue);
+    expect(shouldMaximizeSavedWindow(display, const Size(1080, 1920)), isTrue);
+    expect(shouldMaximizeSavedWindow(display, const Size(960, 1080)), isFalse);
+    expect(shouldMaximizeSavedWindow(Size.zero, display), isFalse);
+  });
+
   group('fitWindowSizeToWorkArea', () {
     test('小屏 1024×640：默认 1180×720 收敛到工作区', () {
       expect(
