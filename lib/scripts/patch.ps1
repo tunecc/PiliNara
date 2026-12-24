@@ -243,20 +243,20 @@ switch ($platform.ToLower()) {
 }
 
 try {
-    $MaterialUiDir = Get-ChildItem "$PubCacheDir/hosted/pub.dev" -Directory |
-        Where-Object { $_.Name -like "material_ui-*" } |
-        Select-Object -Last 1
-
-    if ($MaterialUiDir) {
-        Remove-Item -Path $MaterialUiDir.FullName -Recurse -Force
-    }
+    Get-ChildItem "$PubCacheDir/hosted" -Directory -ErrorAction SilentlyContinue |
+        ForEach-Object {
+            Get-ChildItem $_.FullName -Directory -Filter "material_ui-*" -ErrorAction SilentlyContinue
+        } |
+        ForEach-Object { Remove-Item -Path $_.FullName -Recurse -Force }
 } catch {
 }
 
 flutter pub get
 
-$MaterialUiDir = Get-ChildItem "$PubCacheDir/hosted/pub.dev" -Directory |
-    Where-Object { $_.Name -like "material_ui-*" } |
+$MaterialUiDir = Get-ChildItem "$PubCacheDir/hosted" -Directory -ErrorAction SilentlyContinue |
+    ForEach-Object {
+        Get-ChildItem $_.FullName -Directory -Filter "material_ui-*" -ErrorAction SilentlyContinue
+    } |
     Select-Object -Last 1
 
 if (-not $MaterialUiDir) {
@@ -300,8 +300,10 @@ switch ($platform.ToLower()) {
     default {}
 }
 
-$CupertinoUiDir = Get-ChildItem "$PubCacheDir/hosted/pub.dev" -Directory |
-    Where-Object { $_.Name -like "cupertino_ui-*" } |
+$CupertinoUiDir = Get-ChildItem "$PubCacheDir/hosted" -Directory -ErrorAction SilentlyContinue |
+    ForEach-Object {
+        Get-ChildItem $_.FullName -Directory -Filter "cupertino_ui-*" -ErrorAction SilentlyContinue
+    } |
     Select-Object -Last 1
 
 if (-not $CupertinoUiDir) {
