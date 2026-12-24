@@ -1,5 +1,8 @@
 name: Build for iOS
 
+env:
+  PUB_HOSTED_URL: https://pub.flutter-io.cn
+
 on:
   workflow_call:
     inputs:
