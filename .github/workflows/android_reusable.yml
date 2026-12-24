@@ -52,7 +52,8 @@ jobs:
   android:
     name: Release Android
     runs-on: ubuntu-latest
-    permissions: write-all
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout code

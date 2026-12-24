@@ -2,8 +2,9 @@ name: Sync Upstream And Build
 
 on:
   schedule:
-    # 每天 UTC 03:20 检查一次上游；只有检测到新提交时才继续打包。
-    - cron: '20 3 * * *'
+    # 每周一 UTC 03:00（北京时间 11:00）检查一次上游。
+    # 检测到新提交时自动合并；只有 pubspec.yaml 版本号发生变化时才继续打包发布。
+    - cron: '0 3 * * 1'
   workflow_dispatch:
     inputs:
       target_branch:
@@ -22,7 +23,7 @@ on:
         default: true
         type: boolean
       force_build:
-        description: 'Build even if upstream has no new commits'
+        description: 'Build even if pubspec version is unchanged or upstream has no new commits'
         required: false
         default: false
         type: boolean
@@ -50,6 +51,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       updated: ${{ steps.sync.outputs.updated }}
+      version_changed: ${{ steps.sync.outputs.version_changed }}
       should_build: ${{ steps.sync.outputs.should_build }}
       target_branch: ${{ steps.sync.outputs.target_branch }}
       target_sha: ${{ steps.sync.outputs.target_sha }}
@@ -71,7 +73,6 @@ jobs:
         env:
           INPUT_TARGET_BRANCH: ${{ github.event.inputs.target_branch }}
           INPUT_FORCE_BUILD: ${{ github.event.inputs.force_build }}
-          PUSH_TOKEN: ${{ secrets.SYNC_PUSH_TOKEN }}
         run: |
           set -euo pipefail
 
@@ -86,6 +87,7 @@ jobs:
 
           git checkout -B "${target_branch}" "origin/${target_branch}"
 
+          current_version="$(grep -m1 '^version:' pubspec.yaml | sed 's/version: *//')"
           upstream_sha="$(git rev-parse "upstream/${UPSTREAM_BRANCH}")"
           target_sha="$(git rev-parse HEAD)"
 
@@ -94,6 +96,7 @@ jobs:
 
           if git merge-base --is-ancestor "${upstream_sha}" HEAD; then
             echo "updated=false" >> "$GITHUB_OUTPUT"
+            echo "version_changed=false" >> "$GITHUB_OUTPUT"
             echo "target_sha=${target_sha}" >> "$GITHUB_OUTPUT"
 
             if [ "${force_build}" = "true" ]; then
@@ -131,16 +134,27 @@ jobs:
           fi
 
           target_sha="$(git rev-parse HEAD)"
+          merged_version="$(grep -m1 '^version:' pubspec.yaml | sed 's/version: *//')"
 
-          if [ -n "${PUSH_TOKEN}" ]; then
-            git remote set-url origin "https://x-access-token:${PUSH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          # 只有版本号变化时才打包发布，避免每次上游提交都产生一个 Release。
+          version_changed=false
+          if [ "${merged_version}" != "${current_version}" ]; then
+            version_changed=true
           fi
 
           git push origin "HEAD:${target_branch}"
 
           echo "updated=true" >> "$GITHUB_OUTPUT"
-          echo "should_build=true" >> "$GITHUB_OUTPUT"
+          echo "version_changed=${version_changed}" >> "$GITHUB_OUTPUT"
           echo "target_sha=${target_sha}" >> "$GITHUB_OUTPUT"
+
+          if [ "${force_build}" = "true" ] || [ "${version_changed}" = "true" ]; then
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            echo "Version: ${current_version} -> ${merged_version}; building."
+          else
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+            echo "Version unchanged (${merged_version}); skipping build."
+          fi
 
       - name: Upload sync conflict report
         if: failure()
@@ -154,7 +168,8 @@ jobs:
     needs: sync
     if: ${{ needs.sync.outputs.should_build == 'true' && (github.event_name == 'schedule' || github.event.inputs.build_android == 'true') }}
     uses: ./.github/workflows/android_reusable.yml
-    permissions: write-all
+    permissions:
+      contents: read
     with:
       ref: ${{ needs.sync.outputs.target_sha }}
       target_platforms: android-arm64
@@ -167,7 +182,8 @@ jobs:
     needs: sync
     if: ${{ needs.sync.outputs.should_build == 'true' && (github.event_name == 'schedule' || github.event.inputs.build_ios == 'true') }}
     uses: ./.github/workflows/ios.yml
-    permissions: write-all
+    permissions:
+      contents: read
     with:
       ref: ${{ needs.sync.outputs.target_sha }}
       artifact_name: iOS-unsigned
