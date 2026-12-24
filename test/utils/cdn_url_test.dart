@@ -27,6 +27,7 @@ void main() {
 
   setUp(() {
     VideoUtils.cdnService = CDNService.akamai;
+    VideoUtils.customCDNUrl = null;
     VideoUtils.disableAudioCDN = false;
   });
 

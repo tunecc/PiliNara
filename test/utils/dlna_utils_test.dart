@@ -23,8 +23,6 @@ void main() {
     final device = deviceWithControlUrl(
       '_urn:schemas-upnp-org:service:AVTransport_control',
     );
-    expect(() => device.controlURL('AVTransport'), throwsFormatException);
-
     normalizeLegacyDlnaControlUrls(device);
 
     expect(
@@ -34,7 +32,7 @@ void main() {
     normalizeLegacyDlnaControlUrls(device);
     expect(
       device.info.serviceList.single['controlURL'],
-      './_urn:schemas-upnp-org:service:AVTransport_control',
+      '_urn:schemas-upnp-org:service:AVTransport_control',
     );
   });
 

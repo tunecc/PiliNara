@@ -3,6 +3,7 @@
 abstract final class SettingBoxKey {
   static const String fullscreenLayout = 'fullscreenLayout';
   static const String videoPaneRatio = 'videoPaneRatio';
+  static const String videoPaneShowDragHandle = 'videoPaneShowDragHandle';
 
   static const String btmProgressBehavior = 'btmProgressBehavior',
       defaultVideoQa = 'defaultVideoQa',
@@ -206,6 +207,7 @@ abstract final class SettingBoxKey {
       showMemberShop = 'showMemberShop',
       enablePlayAll = 'enablePlayAll',
       enableTapDm = 'enableTapDm',
+      enableTwoFingerDoubleTapDm = 'enableTwoFingerDoubleTapDm',
       setSystemBrightness = 'setSystemBrightness',
       enableAppVolume = 'enableAppVolume',
       appVolume = 'appVolume',
@@ -392,7 +394,9 @@ abstract final class LocalCacheKey {
       remarkMids = 'remarkMids',
       cdnNodeList = 'cdnNodeList',
       cdnNodeListTime = 'cdnNodeListTime',
-      cdnNodeRegion = 'cdnNodeRegion';
+      cdnNodeRegion = 'cdnNodeRegion',
+      sponsorBlockServerList = 'sponsorBlockServerList',
+      sponsorBlockServerListTime = 'sponsorBlockServerListTime';
 }
 
 abstract final class VideoBoxKey {

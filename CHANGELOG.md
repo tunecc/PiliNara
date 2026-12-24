@@ -5,6 +5,16 @@
 ## [Unreleased]
 之后规划的功能和修复会记录在这里,等到正式发布后再移到下面对应的版本里（画饼.
 
+### 同步上游 2.2.2 批次（2026-12-24）
+
+把上游 `5b5fd2004..661ebe469`（58 个提交，含上游 2.2.2 更新日志）合进 fork。上游新增：双指双击快捷开关弹幕、过滤列表筛选关键词与用户、AI 模型与字体设置可搜索虚拟化选择器、AI 对话多 P 上下文与跨 P 时间戳跳转、SponsorBlock 切至 ReBSB 并支持节点列表选择器与 AIGC 整片标签、合集下载一键缓存全部分 P、Windows `audio_service_win` 0.1.0、通知栏上下集按钮、听视频默认连播下一分 P、直播弹幕与 SuperChat 仅复制文本、弹幕合并优化、页面比例与移动端拖拽柄开关，以及 Flutter 3.50.2 升级。修复包括应用内小窗显示缩放/生命周期/计数泄漏、CDN 换源边界与失败提示、应用内音量 >100% 重进钳制与 `af-command` 目标滤镜、Linux 最小窗口尺寸、macOS 重开窗口、直播间粉丝团入口崩溃、缓存视频字幕偏好、大字号相关视频布局与 `http/1.1` 回退等。
+
+用户裁决与融合：双指手势并存仲裁（上游双指双击开关弹幕 + fork 两指轻点暂停，后者在双击判定窗口结束后才触发）；CDN 换源以 Thread Ripper 分支骨架融合上游可换源校验、音频/Akamai 边界、`mcdnMirror` 兜底与失败提示；工具链跟随上游升至 Flutter 3.50.2 / Dart ≥3.14.0 / Android Java 21；采纳上游 Linux 最小窗口尺寸 0×0；fork 的 Thread Ripper、屏蔽画质、双击区域/分向时长、两指轻点暂停、作者专属倍速、会员视频筛选、我的页卡片、稍后再看直删、悬浮底栏三样式、更新检查与桌面窗口约束保留不变。
+
+- **Changed 依赖与工具链**：`.fvmrc` 与 `environment.flutter` 升至 3.50.2，Dart 约束 ≥3.14.0；三钉（`connectivity_plus` / `device_info_plus` / `file_picker`）保持不变，其余依赖随上游升级，`audio_service_win` 改用 `upstream` 分支；Android Gradle 与 fork `android_reusable.yml` 同步 Java 21。
+- **保留**：已裁剪的上游 workflow 继续保持删除；README、`BUILD_IOS.md`、`lib/scripts/patch.sh` 与 fork 差异说明保留并同步 Flutter 版本描述。
+- 上游 2.2.2 的完整更新说明见其发布页。
+
 ### 同步上游 2.2.1 批次（2026-12-09）
 
 同步播放器全屏布局编辑、多账号续播、离线弹幕密度、推荐分批展示与评论昵称过滤。悬浮底栏保留三种显示模式并支持上游交互反馈；桌面窗口恢复兼顾小屏尺寸约束与 Linux 最大化。
