@@ -1,59 +1,60 @@
-# 同步上游后的 fork 行为契约（sync-upstream-2026-11-09）
+# 同步上游后的 fork 行为契约（sync-upstream-2026-12-24）
 
 ## Capability: upstream-sync
 
-本 spec 描述本次合并完成后 fork `main` 的整体行为契约。上游本批为 `git log 1db0d72e4..eca9c04eb`，36 个提交（35 非 merge + 上游自身 merge `3a595f58b`），117 文件 +5924/−2605，无文件删除。本 spec 不逐条复述上游实现，只规定合并的裁决规则与结果不变量。
+本 spec 描述同步上游 `5b5fd2004..661ebe469`（2.2.2，58 个提交，147 文件）后 fork 的行为契约。上游本批新增与 fork 实现重叠处按用户裁决执行：双指手势并存仲裁、CDN 换源融合、跟随升级 Flutter 3.50.2、采纳 Linux 最小窗口尺寸修复。
 
-### Scenario: 上游功能与缺陷修复全收
+### Scenario: 上游功能与修复全收
 
 - **WHEN** 上游在本批范围内新增功能或修复缺陷，且 fork 对这些文件没有冲突性更改
-- **THEN** 合并结果完整采用上游实现：推荐来源多选（`rcmd_source.dart`、`Pref.rcmdSources`、带说明的多选对话框、按勾选顺序交错取数）、桌面推荐页刷新 FAB（`showRefreshFAB`）与刷新指示器修复、评论楼中楼线程树（`reply_threaded_indent_box.dart`、`reply_reply/tree.dart`、`foldDepth`）、离线字幕/视角（`subtitle_utils.dart`、`download_service.dart`、`Pref.cachePlayInfo`、视角跳转与偏好）、>100% 音量 alimiter 限幅（`setVolumeCapped`）、音频会话与本地音频打开修复、直播横屏全屏安全区、小窗/通知栏刷新与弹幕按钮、桌面最小窗口尺寸（`window_bounds.dart`）、DLNA Lebo 控制 URL 归一（`dlna_utils.dart`）、搜索 `#` 视频标签筛选、AI 对话中途停止、iOS 短信验证码注册刷新、剧集滚动偏移、拖拽关闭长图、文章消息空图、按 issue 号的修复与依赖升级，不夹带 fork 侧的回退。
+- **THEN** 合并结果采用上游实现：弹幕合并优化（倒排索引、列式 IPC、共享 Worker、两阶段发射）、应用内小窗显示缩放/会话记忆解耦与生命周期/播放器引用计数、CDN 换源边界与失败提示、SponsorBlock 默认服务器 ReBSB/节点列表选择器/AIGC 整片标签、过滤列表搜索与保存校验、AI 模型与字体搜索化虚拟化选择器、AI 对话多 P 上下文与跨 P 时间戳跳转与 MD3E 模板菜单、融合下载多 P 一键缓存、Windows `audio_service_win` 0.1.0、播放页比例调节与移动端拖拽柄开关、直播弹幕与 SuperChat 仅复制文本、直播间粉丝团入口移除、缓存视频字幕偏好自动开启、大字号相关视频布局、通知栏上下集按钮、听视频默认连播下一分 P、`http/1.1` 回退、macOS 重开窗口、Linux 图片复制与 RPM 修复、音量 >100% 重进钳制与 `af-command` 目标滤镜修复、`canvas_danmaku` size 参数恢复，以及依赖升级（`nativeapi`、`window_manager`、`image_cropper`、`screen_retriever`、`tray_manager`、`piliplus_share`、`audio_service_win` upstream 分支）。
 
-### Scenario: seek API 重构对齐且 fork 行为不回退
+### Scenario: 双指手势并存仲裁
 
-- **WHEN** 上游 `ef30e2482` 移除 `seek()` 与 `isSeek` 参数（原 `isSeek: true` 用于拖动进度条时等待首帧防抖）
-- **THEN** 合并后 `lib/` 内不存在任何 `isSeek` 引用；`PlPlayerController.seekTo` 只有一个 `Duration` 参数；fork 的全部调用点（`services/audio_handler.dart` 的 `seekToIfExists(position)`、`pages/video/controller.dart`、`plugin/pl_player/widgets/bottom_control.dart`、`plugin/pl_player/view/view.dart`、`pages/video/post_panel/view.dart`、`lib/utils/ios/pip_helper.dart`）对齐上游新签名；fork 的双击分向时长接线（SeekIndicator GlobalKey、`fastBackwardDuration`/`fastForwardDuration`）、两指轻点暂停、双击分区 `resolveType` 不回退；键盘 ←/→ 的分向时长单触发路径保持。
+- **WHEN** 上游「双指双击快捷开关弹幕」（`enableTwoFingerDoubleTapDm`，默认开启）与 fork「两指轻点暂停/播放」（`enableTwoFingerTapPause`，默认关闭）同时启用
+- **THEN** 一次两指双击只调用 `toggleDanmaku` 切换弹幕且不触发暂停/播放切换；单次两指轻点的暂停延迟到双击判定窗口（400ms）结束后触发，窗口内出现新的触摸时按剩余时间补触发或由第二次两指轻点/上游双击判定取消；不吞掉单指单击/双击手势；仅启用任一功能时各自立即生效；`TwoFingerTapArbiter` 单测覆盖上述分支且通过。
 
-### Scenario: 音量 >100% 走限幅且 fork 音量能力保留
+### Scenario: CDN 换源融合
 
-- **WHEN** 上游 `d7df91620` 将 mpv 音量恒 ≤100、>100% 增益挪入 af 链 `alimiter=level_in=X:limit=1:level=0`（`setVolumeCapped`，Android libmpv 无 volume 滤镜故用 alimiter）
-- **THEN** `lib/models/common/audio_normalization.dart` 的 `setVolumeCapped`/`_boostAf` 在位；`pl_player/controller.dart` `_initPlayer` 不再设置 `'volume'`/`'volume-max'`，改在创建后调用 `setVolumeCapped`；`pages/audio/controller.dart`、`pages/video/widgets/player_focus.dart` 的音量路径同样经 `setVolumeCapped`；fork 的桌面 `Pref.maxVolume`（≤300%）、移动端应用内音量模式（`enableAppVolume`/`Pref.appVolume`）、音量增强二次确认解锁 200%（`enableVolumeBoost`、`volumeBoostUnlocked`、`gestureVolumeMax`、`onVolumeGestureEnd`）语义全部保留且消费者计数不为 0。
+- **WHEN** 播放、下载或节点测速调用 `VideoUtils.getCdnUrl` / `pickCdnUrl`
+- **THEN** 保留 fork Thread Ripper 旁路（`bypassCdnPreference` 返回原始镜像/剥离包装地址并接入全节点竞速候选、候选换签与 `ThreadRipperManager.rewritePlayable`）与 PCDN `/v1/resource` 包装剥离；接入上游可换源校验（标准 `/upgcxcode/` 根路径与 uparams 完整性 `_canReplaceAsUpos`）、换源时清除残留端口与协议（`_replaceCdnHost`）、音频跳过（`skipAudioCdn`）、Akamai 与自定义节点边界、`openFailureHint` 失败提示与 `mcdnMirror`/`mcdnTf` 兜底；Thread Ripper 专项单测与 `test/utils/cdn_url_test.dart` 全部通过。
 
-### Scenario: 离线字幕/视角全收且 fork 入口幸存
+### Scenario: 工具链跟随上游
 
-- **WHEN** 上游 `f67a90291` 将字幕下载逻辑迁出 `header_control.dart`（`subtitle_utils` + `download_service`），并在 `pages/video/controller.dart` 加入离线字幕/视角逻辑
-- **THEN** `lib/utils/subtitle_utils.dart` 与下载服务的字幕/章节缓存路径在位；`header_control.dart` 不含被迁走的实现；同文件 fork 的作者专属倍速入口仍在；`pages/video/controller.dart` 中上游离线字幕/视角逻辑与 fork 的屏蔽画质（`blockedQualities`/`fallbackVideo` 兜底）与作者倍速（`applyAuthorDefaultSpeed`）共处、互不删除；视角跳转（`61409bb74`）与视角偏好（`8ba530518`）可用。
+- **WHEN** 本批合并落地
+- **THEN** `.fvmrc` 与 `pubspec.yaml` 的 `environment.flutter` 均为 `3.50.2`、Dart SDK 约束 `>=3.14.0`，README 中 Flutter 版本描述同步为 `3.50.2`；同步上游 Flutter 3.50.2 组件副本与 `lib/scripts/*.patch` 更新；`android/app/build.gradle.kts`、`android/build.gradle.kts` 与 fork `.github/workflows/android_reusable.yml` 均为 Java 21；`lib/scripts/patch.sh ios` 在 Flutter 3.50.2 下的应用结果有记录。
 
-### Scenario: 推荐源多选落地且 fork 滚动行为保留
+### Scenario: Linux 最小窗口尺寸采纳上游修复
 
-- **WHEN** 上游 `e3aff4435`/`4fce4bb5a` 将推荐来源改为 `RcmdSource` 多选（`Pref.rcmdSources`，勾选顺序决定交错取数），`rcmd/controller.dart` 重写
-- **THEN** `lib/models/common/rcmd_source.dart` 与设置页带说明多选对话框在位；`lib/` 内不存在 `Pref.rcmdMode`/`RcmdMode` 的悬空调用（定义允许保留但无消费者）；`rcmd/view.dart` 同时保留上游 `ScaffoldLayout` + `FloatingActionButton`（`Pref.showRefreshFAB`）与 fork 的 `AutoScrollPhysics` 包装。
+- **WHEN** 桌面窗口初始化或退出桌面画中画后设置最小尺寸
+- **THEN** Linux 下 `DeviceUtils.desktopMinSize` 为 `0×0`，Windows/macOS 仍为 `400×720`；fork 的 `fitWindowSizeToWorkArea`、`fitMinSizeToWorkArea`、`calcWindowOffset`、`shouldMaximizeSavedWindow` 与整屏状态写入保护保持不变，`test/utils/desktop/window_bounds_test.dart` 通过。
 
 ### Scenario: fork 保留项与自有功能不受影响
 
 - **WHEN** 合并涉及 fork 钉定文件、平台/脚本差异或 fork 自有功能所在区域
 - **THEN** 合并后须满足：
-  - `pubspec.yaml` 保持 `connectivity_plus: 7.0.0`、`device_info_plus: 13.0.0`、`file_picker: 12.0.0-beta.7`；`environment.flutter` 与 `.fvmrc` 均为 `3.47.9`；`version` 与上游一致；`dlna_dart` 改为 `^0.1.2`（上游已发布该版本）且不再用 git 源。
-  - README fork 差异说明正文、`BUILD_IOS.md`、`lib/scripts/patch.sh` 保留；README 中 Flutter 版本描述与 `.fvmrc` 一致（3.47.9）。
-  - ThreadRipper、屏蔽画质、双击区域调整与预览、两指轻点暂停、作者专属倍速、会员视频本地筛选、我的页横向预览卡片与稍后再看直删、推荐页滚动、悬浮底栏三种显示样式的入口、配置项与行为不变；`lib/services/thread_ripper/**` 文件数与合并前一致；fork 功能标识在 `lib/` 内引用计数非 0 且与合并前基线持平。
+  - `pubspec.yaml` 保持 `connectivity_plus: 7.0.0`、`device_info_plus: 13.0.0`、`file_picker: 12.0.0-beta.7`；`version` 与上游一致（`2.2.2+1`）；其余依赖随上游升级。
+  - README fork 差异说明正文、`BUILD_IOS.md`、`lib/scripts/patch.sh` 保留；README 中 Flutter 版本描述与 `.fvmrc` 一致（3.50.2）。
+  - Thread Ripper（`lib/services/thread_ripper/**`）、屏蔽画质（`blockedVideoQualities`/`selectableVideoFormats`）、双击区域调整/分向时长/真实感预览、两指轻点暂停、作者专属倍速、会员视频本地筛选与自动翻页、我的页横向预览卡片与稍后再看直删、推荐页滚动、悬浮底栏三种显示样式、更新检查 manifest 逻辑、桌面窗口约束的入口、配置项与行为不变；fork 功能标识在 `lib/` 内引用计数非 0 且与合并前基线持平。
+  - `lib/pages/video/controller.dart` 中上游小窗生命周期/subtitle/ SponsorBlock 逻辑与 fork 的 Thread Ripper `endVideo`、屏蔽画质、作者倍速、离线字幕逻辑共存；`header_control.dart` 与 `pl_player/view/view.dart` 的画质菜单保留 `selectableVideoFormats` 并使用上游延迟取数结构；`introduction/ugc/controller.dart` 保留 `applyAuthorDefaultSpeed`；`lib/main.dart` 保留 fork 的 `minSize` 接线。
 
 ### Scenario: 已裁剪 CI 保持删除
 
 - **WHEN** 合并完成后检查 CI 与 workflow 目录
-- **THEN** `.github/workflows/linux_x64.yml`（上游本批唯一改动的 workflow）保持 fork 的删除状态；`.github/workflows` 仍只有 `sync_upstream_build.yml`、`android_reusable.yml`、增强版 `ios.yml`，其余已裁剪 workflow 不恢复，`build.yml` 不存在。
+- **THEN** 上游本批改动的 `.github/workflows/android.yml`、`build.yml`、`debug_android.yml`、`debug_build.yml`、`linux_x64.yml` 保持 fork 删除状态；`.github/workflows` 仍只有 `sync_upstream_build.yml`、`android_reusable.yml`、`ios.yml`。
 
 ### Scenario: 文档记录
 
 - **WHEN** 本批合并落地
-- **THEN** `CHANGELOG.md` 在 `## [Unreleased]` 下新增「### 同步上游 2.6.2 批次（2026-11-09）」，涵盖本批吸收的上游主要能力与修复、fork 自有差异保持不变、`dlna_dart` 依赖形态变化与未恢复裁剪 workflow；既有条目不改写。上游 2.6.2 段落不整段搬运。
+- **THEN** `CHANGELOG.md` 在 `## [Unreleased]` 下新增「### 同步上游 2.2.2 批次（2026-12-24）」，记录本批吸收的上游能力与修复、D4–D7 裁决、依赖与工具链变化、保留的 fork 差异与未恢复裁剪 workflow；既有条目不改写，不整段搬运上游 2.2.2 段落。
 
 ### Scenario: 合并形态与工作树纯净
 
 - **WHEN** 本次同步合并提交并完成本地验证
-- **THEN** `main` 上新增恰好一个双亲 merge commit（parents = 合并前 `main` `09379e6c1` 与 `upstream/main`@`eca9c04eb`）；重新 fetch 后 `git rev-list --count HEAD..upstream/main` 为 0；工作树无冲突标记；`pubspec.lock` 由 fork 钉版与镜像重新解析得到且 hosted URL 无 pub.dev 条目，与上游 lock 的结构化差异仅限三钉及其传递伴随包；`flutter analyze` 相对合并前基线不新增 error/warning，`flutter test` 全部通过（含上游新增 5 个测试文件）；若执行过 `patch.sh`，补丁污染文件在提交前还原，`geetest_plugin.dart` 不在工作树。
+- **THEN** 变更分支 `comet/sync-upstream-2026-12-24` 上新增双亲 merge commit（parents = `7f292ff7e` 与 `upstream/main`@`661ebe469`）；重新 fetch 后 `git rev-list --count HEAD..upstream/main` 为 0；工作树无冲突标记；`pubspec.lock` 由 fork 钉版与镜像重新解析且无 pub.dev 条目；Flutter 3.50.2 下 `flutter analyze` 不新增 error/warning，`flutter test` 全部通过（含上游新增测试）；若执行过 `patch.sh`，补丁污染文件在提交前还原。
 
 ### Scenario: 撞车呈报规则
 
-- **WHEN** fork 已实现的某功能，上游在本批中也做了同类实现（同一用户可见功能、不同写法）
-- **THEN** 该条目不自动裁决；由 Agent 呈报双方差异，用户选择保留 fork 版 / 采用上游版 / 融合，结论记入 brief `# 决策` 并落盘
-- **本批排查结论**：上游未实现 fork 任何自有功能（fork 标识与中文关键词在上游全树 0 命中，fork 功能目录本批上游提交数为 0，双侧改动文件交集 16 个且不含 fork 功能主文件），无二选一项；4 个语义交互点均为"上游结构 + fork 行为"的融合，不是功能撞车。
+- **WHEN** fork 已实现的某功能或修复，上游在本批中也做了同类实现（同一用户可见功能、不同写法）
+- **THEN** 该条目不自动裁决；由 Agent 呈报双方差异与建议，用户选择保留 fork / 采用上游 / 融合，结论记入 brief `# 决策` 与 CHANGELOG。
+- **本批呈报结论**：双指手势（上游双指双击开关弹幕 vs fork 两指轻点暂停）→ 用户选并存仲裁；CDN 换源（上游边界修复 vs fork Thread Ripper 已修逻辑）→ 用户选融合；工具链 Flutter 3.50.2/Java 21 → 用户选跟随上游；Linux 最小窗口尺寸 → 用户选采用上游修复。上游未实现其他 fork 自有功能。
