@@ -236,6 +236,9 @@ jobs:
           # Always use current version from pubspec.yaml + date
           version=$(grep -m1 'version:' pubspec.yaml | sed 's/version: *//')
           release_tag="v${version}-$(date +%Y%m%d)"
+          release_date="$(date +%Y-%m-%d)"
+          git fetch --tags --quiet origin || true
+          prev_tag="$(git describe --tags --match 'v*' --abbrev=0 HEAD 2>/dev/null || true)"
 
           # If tag already exists, append a revision suffix
           if git rev-parse "refs/tags/${release_tag}" >/dev/null 2>&1; then
@@ -247,7 +250,9 @@ jobs:
           fi
 
           echo "tag=${release_tag}" >> "$GITHUB_OUTPUT"
-          echo "Release tag: ${release_tag}"
+          echo "date=${release_date}" >> "$GITHUB_OUTPUT"
+          echo "prev_tag=${prev_tag}" >> "$GITHUB_OUTPUT"
+          echo "Release tag: ${release_tag} (date: ${release_date}, prev: ${prev_tag:-none})"
 
       - name: Download Android artifacts
         if: ${{ needs.android.result == 'success' }}
@@ -294,12 +299,69 @@ jobs:
           }
           EOF
 
+      - name: Generate release body
+        id: notes
+        run: |
+          set -euo pipefail
+          status="$(python3 lib/scripts/release_notes.py promote \
+            --file RELEASE_NOTES.md \
+            --tag "${{ steps.tag.outputs.tag }}" \
+            --date "${{ steps.tag.outputs.date }}" \
+            --prev-tag "${{ steps.tag.outputs.prev_tag }}" \
+            --repo "${{ github.repository }}" \
+            --body-out release-body.md)"
+          echo "Release notes status: ${status}"
+          echo "status=${status}" >> "$GITHUB_OUTPUT"
+          if [ "${status}" = "fallback" ]; then
+            echo "::warning::RELEASE_NOTES.md 的 [Unreleased] 为空，本次发布使用回退公告；请在下一次发布前补充更新公告。"
+          fi
+          echo '--- release-body.md ---'
+          cat release-body.md
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.tag.outputs.tag }}
           name: ${{ steps.tag.outputs.tag }}
-          generate_release_notes: true
+          target_commitish: ${{ needs.sync.outputs.target_sha }}
+          body_path: release-body.md
           files: release-assets/*
           draft: false
           prerelease: false
+
+      - name: Publish release notes
+        if: ${{ steps.notes.outputs.status == 'promoted' }}
+        env:
+          TARGET_BRANCH: ${{ needs.sync.outputs.target_branch }}
+          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if git diff --quiet -- RELEASE_NOTES.md; then
+            echo "RELEASE_NOTES.md 无变化，跳过提交。"
+            exit 0
+          fi
+
+          git add RELEASE_NOTES.md
+          git commit -m "docs(release): 添加 ${RELEASE_TAG} 更新公告"
+
+          for attempt in 1 2; do
+            git fetch origin "${TARGET_BRANCH}"
+            if ! git rebase "origin/${TARGET_BRANCH}"; then
+              git rebase --abort || true
+              echo "Rebase onto origin/${TARGET_BRANCH} failed." >&2
+              exit 1
+            fi
+            if git push origin "HEAD:${TARGET_BRANCH}"; then
+              echo "Published RELEASE_NOTES.md update for ${RELEASE_TAG}."
+              exit 0
+            fi
+            echo "Push attempt ${attempt} failed; retrying." >&2
+            sleep 5
+          done
+
+          echo "Failed to push RELEASE_NOTES.md after retries." >&2
+          exit 1

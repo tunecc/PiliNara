@@ -201,10 +201,10 @@ abstract final class Update {
                       Text('${data['body']}'),
                       TextButton(
                         onPressed: () => PageUtils.launchURL(
-                          '${Constants.sourceCodeUrl}/commits/main',
+                          '${Constants.sourceCodeUrl}/blob/main/RELEASE_NOTES.md',
                         ),
                         child: Text(
-                          "点此查看完整更新(即commit)内容",
+                          '点此查看完整更新公告',
                           style: TextStyle(color: colorScheme.primary),
                         ),
                       ),

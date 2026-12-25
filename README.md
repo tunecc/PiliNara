@@ -20,4 +20,11 @@
 - iOS 本机构建：见 [BUILD_IOS.md](BUILD_IOS.md)；`lib/scripts/patch.sh ios` 一键应用全部补丁（含 SDK / material_ui / cupertino_ui / geetest 隔离），构建前必须先跑。
 - 自动同步：`.github/workflows/sync_upstream_build.yml` 每日定时检查上游，有新提交时自动合并、构建 Android/iOS 并发布 Release；fork 只维护这一条 workflow 链（`android_reusable.yml`、`ios.yml` 为其被调用方）。
 
+## 发布与更新公告
+
+- 每次发布面向用户的更新内容维护在根目录 [RELEASE_NOTES.md](RELEASE_NOTES.md)，结构遵循 Keep a Changelog：顶部 `## [Unreleased]` 累积待发布条目，下方按发布时间倒序排列各版本段落。
+- fork 改动或上游同步批次落地时，把用户可见变更按 `Added` / `Changed` / `Fixed` 分组写入 `## [Unreleased]`；发布时 `sync_upstream_build.yml` 的 `release` job 会用 `lib/scripts/release_notes.py` 自动把该区块提升为 `## [<发布 tag>] - 日期` 版本段落，并作为 GitHub Release 公告（应用内更新弹窗直接显示该公告）。`[Unreleased]` 为空时仍会发布，公告退回通用提示并输出 warning。
+- 共享的 `CHANGELOG.md` 仅随上游合并，不再写入 fork 条目；后续同步批次的文档记录统一写入 `RELEASE_NOTES.md`。
+- 本地可用 `python3 lib/scripts/release_notes.py --help` 查看脚本用法；`extract` 可生成已有版本段落的公告正文，供历史回填或校验使用。
+
 上游 PiliNara 的完整特性列表见上游 README。
