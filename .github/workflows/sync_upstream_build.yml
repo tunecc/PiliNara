@@ -190,10 +190,33 @@ jobs:
       file_suffix: _unsigned
     secrets: inherit
 
+  # GitHub 托管 macOS arm64 runner 偶发容量不足：任务排队约 15 分钟拿不到
+  # runner 会被放弃（conclusion=cancelled，无任何 step）。此时自动降级到
+  # macos-15 再构建一次，避免整个批次发不出去 iOS 安装包。
+  ios-fallback:
+    name: Retry IOS on macos-15
+    needs: [sync, ios]
+    if: >-
+      ${{
+        always() &&
+        needs.sync.outputs.should_build == 'true' &&
+        needs.ios.result != 'success' &&
+        (github.event_name == 'schedule' || github.event.inputs.build_ios == 'true')
+      }}
+    uses: ./.github/workflows/ios.yml
+    permissions:
+      contents: read
+    with:
+      ref: ${{ needs.sync.outputs.target_sha }}
+      artifact_name: iOS-unsigned-fallback
+      file_suffix: _unsigned
+      runner: macos-15
+    secrets: inherit
+
   release:
     name: Create Release
-    needs: [sync, android, ios]
-    if: ${{ always() && needs.sync.outputs.should_build == 'true' && (needs.android.result == 'success' || needs.ios.result == 'success') && (github.event_name == 'schedule' || github.event.inputs.create_release != 'false') }}
+    needs: [sync, android, ios, ios-fallback]
+    if: ${{ always() && needs.sync.outputs.should_build == 'true' && (needs.android.result == 'success' || needs.ios.result == 'success' || needs.ios-fallback.result == 'success') && (github.event_name == 'schedule' || github.event.inputs.create_release != 'false') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -240,6 +263,14 @@ jobs:
         continue-on-error: true
         with:
           name: iOS-unsigned
+          path: release-assets/
+
+      - name: Download iOS artifacts (fallback runner)
+        if: ${{ needs.ios-fallback.result == 'success' }}
+        uses: actions/download-artifact@v7
+        continue-on-error: true
+        with:
+          name: iOS-unsigned-fallback
           path: release-assets/
 
       - name: List release assets

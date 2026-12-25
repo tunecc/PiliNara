@@ -26,6 +26,11 @@ on:
         required: false
         default: ""
         type: string
+      runner:
+        description: "macOS runner label (macos-26 / macos-15); macos-15 as fallback when macos-26 hits capacity limits"
+        required: false
+        default: "macos-26"
+        type: string
   workflow_dispatch:
     inputs:
       tag:
@@ -37,7 +42,7 @@ on:
 jobs:
   build-macos-app:
     name: Release IOS
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
